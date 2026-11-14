@@ -4,6 +4,7 @@ from tkinter import Canvas, messagebox, ttk
 
 import customtkinter as ctk
 
+from .domain import ExpenseSummary
 from .service import ExpenseService, format_money
 
 _MONTHS = (
@@ -24,6 +25,7 @@ class FaturaApp(ctk.CTk):
         super().__init__()
         self.service = service
         self.sort_directions: dict[str, bool] = {}
+        self.visible_expenses: dict[str, ExpenseSummary] = {}
         self.title("Controle de Faturas")
         self.geometry("950x610")
         self.minsize(860, 560)
@@ -45,7 +47,7 @@ class FaturaApp(ctk.CTk):
         ).grid(row=0, column=0, sticky="w")
         ctk.CTkLabel(
             header,
-            text="Suas compras e parcelas, em um só lugar.",
+            text="Visualização e gerenciamento das compras e parcelas.",
             text_color=_MUTED,
             font=("Aptos", 13),
         ).grid(row=1, column=0, sticky="w", pady=(2, 0))
@@ -61,11 +63,15 @@ class FaturaApp(ctk.CTk):
 
         metrics = ctk.CTkFrame(self, fg_color="transparent")
         metrics.grid(row=1, column=0, sticky="ew", padx=30, pady=(0, 18))
-        for column in range(3):
+        for column in range(5):
             metrics.grid_columnconfigure(column, weight=1, uniform="metric")
         self.open_balance_value = self._metric(metrics, 0, "EM ABERTO")
         self.current_invoice_value = self._metric(metrics, 1, "FATURA DO MÊS")
         self.expense_count_value = self._metric(metrics, 2, "COMPRAS ATIVAS")
+        self.total_payable_value = self._metric(metrics, 3, "TOTAL A PAGAR")
+        self.selected_installments_value = self._metric(
+            metrics, 4, "SOMA DAS PARCELAS"
+        )
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.grid(row=2, column=0, sticky="ew", padx=30, pady=(0, 10))
@@ -189,14 +195,18 @@ class FaturaApp(ctk.CTk):
                 stretch=False,
             )
         self.table.tag_configure("not_mine", foreground="#955329")
-        self.table.tag_configure("alternate", background="#F7F9FC")
-        self.table.grid(row=0, column=0, sticky="nsew", padx=(10, 0), pady=10)
+        self.table.tag_configure("alternate", background="#EEF3F9")
+        self.table.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         self.scrollbar = ttk.Scrollbar(
             table_frame,
             orient="vertical",
             command=self.table.yview,
         )
         self.table.configure(yscrollcommand=self._on_table_scroll)
+        self.table.bind(
+            "<<TreeviewSelect>>",
+            lambda _event: self._update_selected_installments_total(),
+        )
         self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(0, 10), pady=10)
         self.scrollbar.grid_remove()
         self.table.bind("<Configure>", self._resize_table_columns)
@@ -219,7 +229,12 @@ class FaturaApp(ctk.CTk):
             border_color=_LINE,
             height=120,
         )
-        panel.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 8, 8 if column < 2 else 0))
+        panel.grid(
+            row=0,
+            column=column,
+            sticky="ew",
+            padx=(0 if column == 0 else 4, 4 if column < 4 else 0),
+        )
         panel.grid_propagate(False)
         ctk.CTkLabel(
             panel,
@@ -229,9 +244,9 @@ class FaturaApp(ctk.CTk):
         ).pack(anchor="w", padx=16, pady=(13, 1))
         value = ctk.CTkLabel(
             panel,
-            text="R$ 0,00",
+            text="0,00",
             text_color=_INK,
-            font=("Aptos Display", 20, "bold"),
+            font=("Aptos Display", 17, "bold"),
         )
         value.pack(anchor="w", padx=16, pady=(0, 10))
         return value
@@ -249,6 +264,18 @@ class FaturaApp(ctk.CTk):
             borderwidth=0,
             relief="flat",
             font=("Aptos", 11),
+        )
+        style.layout(
+            "Expenses.Treeview",
+            [
+                (
+                    "Treeview.padding",
+                    {
+                        "sticky": "nswe",
+                        "children": [("Treeview.treearea", {"sticky": "nswe"})],
+                    },
+                )
+            ],
         )
         style.configure(
             "Expenses.Treeview.Heading",
@@ -342,8 +369,10 @@ class FaturaApp(ctk.CTk):
     def refresh_table(self) -> None:
         for item in self.table.get_children():
             self.table.delete(item)
+        self.visible_expenses.clear()
         search = self.search_entry.get().strip().casefold()
         owner_filter = self.owner_filter_value.get()
+        total_payable = Decimal("0.00")
         for expense in self.service.list_expenses():
             if owner_filter == "Minhas" and not expense.owner:
                 continue
@@ -352,6 +381,8 @@ class FaturaApp(ctk.CTk):
             if search and search not in expense.description.casefold() and search not in expense.card.casefold():
                 continue
             item_id = str(expense.expense_id)
+            self.visible_expenses[item_id] = expense
+            total_payable += expense.remaining
             row_tags = []
             if len(self.table.get_children()) % 2:
                 row_tags.append("alternate")
@@ -374,6 +405,19 @@ class FaturaApp(ctk.CTk):
                 ),
                 tags=tuple(row_tags),
             )
+        self.total_payable_value.configure(text=format_money(total_payable))
+        self._update_selected_installments_total()
+
+    def _update_selected_installments_total(self) -> None:
+        selected_total = sum(
+            (
+                self.visible_expenses[item_id].installment_amount
+                for item_id in self.table.selection()
+                if item_id in self.visible_expenses
+            ),
+            Decimal("0.00"),
+        )
+        self.selected_installments_value.configure(text=format_money(selected_total))
 
     def open_add_expense(self) -> None:
         dialog = ctk.CTkToplevel(self)
