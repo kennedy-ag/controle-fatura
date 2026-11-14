@@ -805,7 +805,7 @@ class FaturaApp(ctk.CTk):
     def open_invoice_summary(self) -> None:
         dialog = ctk.CTkToplevel(self)
         dialog.title("Previsão de faturas")
-        dialog.geometry("500x540")
+        dialog.geometry("420x480")
         dialog.minsize(420, 360)
         dialog.transient(self)
         dialog.configure(fg_color=_BACKGROUND)
@@ -849,6 +849,29 @@ class FaturaApp(ctk.CTk):
             else:
                 invoice_scrollbar.grid()
 
+        def scroll_invoice_list(event) -> str:
+            button_number = getattr(event, "num", None)
+            if button_number == 4:
+                scroll_units = -1
+            elif button_number == 5:
+                scroll_units = 1
+            else:
+                delta = getattr(event, "delta", 0)
+                scroll_units = int(-delta / 120)
+                if scroll_units == 0 and delta:
+                    scroll_units = -1 if delta > 0 else 1
+            if scroll_units:
+                canvas.yview_scroll(scroll_units, "units")
+            return "break"
+
+        def enable_invoice_mousewheel(widget) -> None:
+            widget.bind("<MouseWheel>", scroll_invoice_list, add="+")
+            widget.bind("<Button-4>", scroll_invoice_list, add="+")
+            widget.bind("<Button-5>", scroll_invoice_list, add="+")
+
+        for scroll_target in (canvas, invoice_rows, rows):
+            enable_invoice_mousewheel(scroll_target)
+
         canvas.configure(yscrollcommand=update_invoice_scrollbar)
         invoice_rows.bind(
             "<Configure>",
@@ -865,24 +888,46 @@ class FaturaApp(ctk.CTk):
                 text="Nenhuma parcela pendente.",
                 text_color=_MUTED,
                 font=("Aptos", 13),
-            ).grid(row=0, column=0, sticky="w", padx=16, pady=18)
+            ).grid(row=0, column=0, sticky="w", padx=16, pady=12)
         for index, invoice in enumerate(summary):
             month_name = _MONTHS[invoice.month.month - 1].capitalize()
-            ctk.CTkLabel(
+            row_background = "#F3F7FC" if index % 2 else _SURFACE
+            invoice_row = ctk.CTkFrame(
                 invoice_rows,
+                fg_color=row_background,
+                corner_radius=4,
+            )
+            invoice_row.grid(
+                row=index,
+                column=0,
+                sticky="ew",
+                padx=8,
+                pady=2,
+            )
+            invoice_row.grid_columnconfigure(1, weight=1)
+            month_label = ctk.CTkLabel(
+                invoice_row,
                 text=f"{month_name} {invoice.month.year}",
                 text_color=_INK,
                 font=("Aptos", 13),
-            ).grid(row=index, column=0, sticky="w", padx=16, pady=13)
-            ctk.CTkLabel(
-                invoice_rows,
+            )
+            month_label.grid(row=0, column=0, sticky="w", padx=(12, 0), pady=8)
+            amount_label = ctk.CTkLabel(
+                invoice_row,
                 text=format_money(invoice.amount),
                 text_color=_BLUE,
                 font=("Aptos", 13, "bold"),
-            ).grid(row=index, column=1, sticky="e", padx=16, pady=13)
-            ctk.CTkFrame(invoice_rows, fg_color=_LINE, height=1).grid(
-                row=index, column=0, columnspan=2, sticky="sew"
             )
+            amount_label.grid(row=0, column=1, sticky="e", padx=(16, 12), pady=8)
+            separator = ctk.CTkFrame(invoice_row, fg_color=_LINE, height=1)
+            separator.grid(row=1, column=0, columnspan=2, sticky="ew")
+            for scroll_target in (
+                invoice_row,
+                month_label,
+                amount_label,
+                separator,
+            ):
+                enable_invoice_mousewheel(scroll_target)
 
     def pay_current_invoice(self) -> None:
         current_month = date.today().replace(day=1)
