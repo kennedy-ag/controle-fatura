@@ -3,6 +3,7 @@ from decimal import Decimal
 from tkinter import Canvas, messagebox, ttk
 
 import customtkinter as ctk
+from tkcalendar import Calendar
 
 from .domain import ExpenseSummary
 from .service import ExpenseService, format_money
@@ -18,6 +19,125 @@ _MUTED = "#61738A"
 _BLUE = "#3678C8"
 _BLUE_HOVER = "#2B67B2"
 _LINE = "#D7E1EC"
+
+
+def _group_money_digits(digits: str) -> str:
+    if not digits:
+        return ""
+    first_group_length = len(digits) % 3 or 3
+    groups = [digits[:first_group_length]]
+    groups.extend(
+        digits[index:index + 3]
+        for index in range(first_group_length, len(digits), 3)
+    )
+    return ".".join(groups)
+
+
+def _format_live_money(
+    value: str, cursor: int, decimal_mode: bool
+) -> tuple[str, int, bool]:
+    if not value:
+        return "", 0, False
+
+    cursor = max(0, min(cursor, len(value)))
+    if not decimal_mode:
+        for marker in (",,", ".,"):
+            marker_index = value.find(marker)
+            if marker_index >= 0:
+                integer_digits = "".join(
+                    character for character in value[:marker_index]
+                    if character.isdigit()
+                )
+                grouped_integer = _group_money_digits(integer_digits)
+                digits_before_cursor = sum(
+                    character.isdigit()
+                    for character in value[:min(cursor, marker_index)]
+                )
+                grouped_prefix = _group_money_digits(
+                    integer_digits[:digits_before_cursor]
+                )
+                return f"{grouped_integer},", len(grouped_prefix) + 1, True
+
+    separator_positions = [
+        index for index, character in enumerate(value) if character in ",."
+    ]
+    separator_index = separator_positions[-1] if separator_positions else -1
+
+    if not decimal_mode and separator_index >= 0 and cursor > separator_index:
+        separator = value[separator_index]
+        fractional_digits = "".join(
+            character for character in value[separator_index + 1:]
+            if character.isdigit()
+        )
+        has_grouping_before_separator = any(
+            character == "." for character in value[:separator_index]
+        )
+        is_decimal_separator = (
+            separator == ","
+            or not has_grouping_before_separator
+            or len(fractional_digits) <= 2
+        )
+        decimal_mode = is_decimal_separator
+
+    if decimal_mode and separator_index >= 0:
+        integer_digits = "".join(
+            character for character in value[:separator_index]
+            if character.isdigit()
+        )
+        fractional_digits = "".join(
+            character for character in value[separator_index + 1:]
+            if character.isdigit()
+        )[:2]
+        grouped_integer = _group_money_digits(integer_digits)
+        grouped_prefix = _group_money_digits(
+            integer_digits[:sum(
+                character.isdigit() for character in value[:min(cursor, separator_index)]
+            )]
+        )
+        if cursor <= separator_index:
+            new_cursor = len(grouped_prefix)
+        else:
+            fractional_before_cursor = sum(
+                character.isdigit()
+                for character in value[separator_index + 1:min(cursor, len(value))]
+            )
+            new_cursor = len(grouped_integer) + 1 + min(
+                fractional_before_cursor, len(fractional_digits)
+            )
+        return f"{grouped_integer},{fractional_digits}", new_cursor, True
+
+    integer_end = separator_index if separator_index >= 0 else len(value)
+    integer_digits = "".join(
+        character for character in value[:integer_end] if character.isdigit()
+    )
+    digits_before_cursor = sum(
+        character.isdigit() for character in value[:min(cursor, integer_end)]
+    )
+    grouped_integer = _group_money_digits(integer_digits)
+    grouped_prefix = _group_money_digits(integer_digits[:digits_before_cursor])
+    return f"{grouped_integer},00" if grouped_integer else "", len(grouped_prefix), False
+
+
+def _complete_live_money(value: str, cursor: int, decimal_mode: bool) -> tuple[str, int, bool]:
+    formatted, _cursor, decimal_mode = _format_live_money(value, cursor, decimal_mode)
+    if decimal_mode and "," in formatted:
+        integer_part, fractional_part = formatted.rsplit(",", 1)
+        formatted = f"{integer_part},{(fractional_part + '00')[:2]}"
+    return formatted, len(formatted), decimal_mode
+
+
+def _format_first_invoice_month(value: str, cursor: int) -> tuple[str, int]:
+    cursor = max(0, min(cursor, len(value)))
+    digits = "".join(character for character in value if character.isdigit())[:6]
+    digits_before_cursor = min(
+        sum(character.isdigit() for character in value[:cursor]), len(digits)
+    )
+    if len(digits) <= 2:
+        return digits, digits_before_cursor
+
+    formatted = f"{digits[:2]}/{digits[2:]}"
+    formatted_cursor = digits_before_cursor + (1 if digits_before_cursor > 2 else 0)
+    return formatted, formatted_cursor
 
 
 class FaturaApp(ctk.CTk):
@@ -422,7 +542,7 @@ class FaturaApp(ctk.CTk):
     def open_add_expense(self) -> None:
         dialog = ctk.CTkToplevel(self)
         dialog.title("Nova compra")
-        dialog.geometry("500x620")
+        dialog.geometry("520x680")
         dialog.resizable(False, False)
         dialog.transient(self)
         dialog.grab_set()
@@ -437,37 +557,200 @@ class FaturaApp(ctk.CTk):
         ).grid(row=0, column=0, sticky="w", padx=28, pady=(24, 2))
         ctk.CTkLabel(
             dialog,
-            text="Informe os dados para gerar as parcelas.",
+            text="Informe os dados para adicionar uma nova compra",
             text_color=_MUTED,
             font=("Aptos", 12),
         ).grid(row=1, column=0, sticky="w", padx=28, pady=(0, 15))
 
         fields: dict[str, ctk.CTkEntry] = {}
+        purchase_date_value = ctk.StringVar(value=date.today().strftime("%d/%m/%Y"))
         field_specs = (
-            ("description", "Descrição", "Ex.: Fone de ouvido"),
-            ("total", "Valor total", "Ex.: 1.234,56"),
-            ("count", "Quantidade de parcelas", "1"),
-            ("card", "Cartão utilizado", "Ex.: Principal"),
-            ("purchase_date", "Data da compra (DD/MM/AAAA)", date.today().strftime("%d/%m/%Y")),
-            ("first_month", "Primeira fatura (MM/AAAA)", date.today().strftime("%m/%Y")),
+            ("description", "Descrição", "Passagens de avião"),
+            ("total", "Valor total", "1.234,56"),
+            ("count", "Quantidade de parcelas", "2"),
+            ("card", "Cartão utilizado", "Infinite"),
+            ("purchase_date", "Data da compra", None),
+            ("first_month", "Primeira parcela", "MM/AAAA"),
         )
-        for row, (key, label, default) in enumerate(field_specs, start=2):
+        for field_index, (key, label, placeholder) in enumerate(field_specs):
+            label_row = 2 + field_index * 2
+            input_row = label_row + 1
             ctk.CTkLabel(
                 dialog,
                 text=label,
                 text_color=_INK,
                 font=("Aptos", 12, "bold"),
-            ).grid(row=row, column=0, sticky="w", padx=28, pady=(7, 3))
-            entry = ctk.CTkEntry(
-                dialog,
-                height=38,
-                border_color=_LINE,
-                fg_color=_SURFACE,
-                text_color=_INK,
-            )
-            entry.insert(0, default)
-            entry.grid(row=row, column=0, sticky="ew", padx=28)
-            fields[key] = entry
+            ).grid(row=label_row, column=0, sticky="w", padx=28, pady=(8, 3))
+            if key == "purchase_date":
+                date_controls = ctk.CTkFrame(dialog, fg_color="transparent")
+                date_controls.grid(row=input_row, column=0, sticky="ew", padx=28)
+                date_controls.grid_columnconfigure(0, weight=1)
+                ctk.CTkEntry(
+                    date_controls,
+                    height=40,
+                    border_color=_LINE,
+                    fg_color=_SURFACE,
+                    text_color=_INK,
+                    textvariable=purchase_date_value,
+                    state="readonly",
+                ).grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+                def open_calendar() -> None:
+                    picker = ctk.CTkToplevel(dialog)
+                    picker.title("Data da compra")
+                    picker.geometry("330x370")
+                    picker.resizable(False, False)
+                    picker.transient(dialog)
+                    picker.configure(fg_color=_BACKGROUND)
+                    picker.grid_columnconfigure(0, weight=1)
+                    picker.grid_rowconfigure(0, weight=1)
+                    calendar = Calendar(
+                        picker,
+                        locale="pt_BR",
+                        date_pattern="dd/MM/yyyy",
+                        selectmode="day",
+                        background=_SURFACE,
+                        foreground=_INK,
+                        selectbackground=_BLUE,
+                        selectforeground="#FFFFFF",
+                        normalbackground=_SURFACE,
+                        normalforeground=_INK,
+                        weekendbackground=_SURFACE,
+                        weekendforeground=_MUTED,
+                        headersbackground="#E8EFF8",
+                        headersforeground=_INK,
+                        bordercolor=_LINE,
+                        othermonthbackground=_BACKGROUND,
+                        othermonthforeground=_MUTED,
+                        showothermonthdays=False,
+                    )
+                    calendar.grid(row=0, column=0, sticky="nsew", padx=16, pady=16)
+                    calendar.selection_set(
+                        datetime.strptime(purchase_date_value.get(), "%d/%m/%Y").date()
+                    )
+                    picker_actions = ctk.CTkFrame(picker, fg_color="transparent")
+                    picker_actions.grid(row=1, column=0, sticky="e", padx=16, pady=(0, 16))
+
+                    def close_picker() -> None:
+                        picker.grab_release()
+                        picker.destroy()
+                        dialog.grab_set()
+
+                    def apply_date() -> None:
+                        purchase_date_value.set(calendar.get_date())
+                        close_picker()
+
+                    ctk.CTkButton(
+                        picker_actions,
+                        text="Cancelar",
+                        command=close_picker,
+                        fg_color="transparent",
+                        hover_color="#E5EDF7",
+                        text_color=_INK,
+                        width=90,
+                    ).pack(side="left", padx=(0, 8))
+                    ctk.CTkButton(
+                        picker_actions,
+                        text="Usar data",
+                        command=apply_date,
+                        fg_color=_BLUE,
+                        hover_color=_BLUE_HOVER,
+                        width=100,
+                    ).pack(side="left")
+                    picker.protocol("WM_DELETE_WINDOW", close_picker)
+                    picker.grab_set()
+
+                ctk.CTkButton(
+                    date_controls,
+                    text="Calendário",
+                    command=open_calendar,
+                    fg_color="transparent",
+                    hover_color="#E5EDF7",
+                    text_color=_INK,
+                    border_width=1,
+                    border_color=_LINE,
+                    width=110,
+                    height=40,
+                ).grid(row=0, column=1)
+            else:
+                entry = ctk.CTkEntry(
+                    dialog,
+                    height=40,
+                    border_color=_LINE,
+                    fg_color=_SURFACE,
+                    text_color=_INK,
+                    placeholder_text=placeholder,
+                )
+                entry.grid(row=input_row, column=0, sticky="ew", padx=28)
+                fields[key] = entry
+                if key == "total":
+                    decimal_mode = False
+
+                    def format_amount_entry(event, target=entry) -> None:
+                        nonlocal decimal_mode
+                        if event is not None:
+                            is_paste = event.keysym.lower() == "v" and event.state & 0x4
+                            is_edit_key = (
+                                (event.char and (event.char.isdigit() or event.char in ",."))
+                                or event.keysym in {"BackSpace", "Delete", "KP_Decimal"}
+                                or is_paste
+                            )
+                            if not is_edit_key:
+                                return
+                        value = target.get()
+                        formatted, cursor, decimal_mode = _format_live_money(
+                            value, target.index("insert"), decimal_mode
+                        )
+                        if formatted != value:
+                            target.delete(0, "end")
+                            target.insert(0, formatted)
+                        target.icursor(cursor)
+
+                    def complete_amount_entry(_event, target=entry) -> None:
+                        nonlocal decimal_mode
+                        formatted, cursor, decimal_mode = _complete_live_money(
+                            target.get(), target.index("insert"), decimal_mode
+                        )
+                        if formatted != target.get():
+                            target.delete(0, "end")
+                            target.insert(0, formatted)
+                        target.icursor(cursor)
+
+                    entry.bind("<KeyRelease>", format_amount_entry)
+                    entry.bind(
+                        "<<Paste>>",
+                        lambda _event, target=entry: target.after_idle(
+                            format_amount_entry, None, target
+                        ),
+                    )
+                    entry.bind("<FocusOut>", complete_amount_entry)
+                elif key == "first_month":
+                    def format_month_entry(event, target=entry) -> None:
+                        if event is not None:
+                            is_paste = event.keysym.lower() == "v" and event.state & 0x4
+                            is_edit_key = (
+                                (event.char and (event.char.isdigit() or event.char == "/"))
+                                or event.keysym in {"BackSpace", "Delete"}
+                                or is_paste
+                            )
+                            if not is_edit_key:
+                                return
+                        value = target.get()
+                        formatted, cursor = _format_first_invoice_month(
+                            value, target.index("insert")
+                        )
+                        if formatted != value:
+                            target.delete(0, "end")
+                            target.insert(0, formatted)
+                        target.icursor(cursor)
+
+                    entry.bind("<KeyRelease>", format_month_entry)
+                    entry.bind(
+                        "<<Paste>>",
+                        lambda _event, target=entry: target.after_idle(
+                            format_month_entry, None, target
+                        ),
+                    )
 
         owner = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(
@@ -479,10 +762,10 @@ class FaturaApp(ctk.CTk):
             checkbox_height=20,
             fg_color=_BLUE,
             hover_color=_BLUE_HOVER,
-        ).grid(row=8, column=0, sticky="w", padx=28, pady=(16, 12))
+        ).grid(row=14, column=0, sticky="w", padx=28, pady=(16, 12))
 
         actions = ctk.CTkFrame(dialog, fg_color="transparent")
-        actions.grid(row=9, column=0, sticky="e", padx=28, pady=(4, 24))
+        actions.grid(row=15, column=0, sticky="e", padx=28, pady=(4, 24))
         ctk.CTkButton(
             actions,
             text="Cancelar",
@@ -501,7 +784,7 @@ class FaturaApp(ctk.CTk):
                     fields["count"].get(),
                     owner.get(),
                     fields["card"].get(),
-                    fields["purchase_date"].get(),
+                    purchase_date_value.get(),
                     fields["first_month"].get(),
                 )
             except (ValueError, OSError) as error:
@@ -512,7 +795,7 @@ class FaturaApp(ctk.CTk):
 
         ctk.CTkButton(
             actions,
-            text="Salvar compra",
+            text="Salvar",
             command=save_expense,
             fg_color=_BLUE,
             hover_color=_BLUE_HOVER,

@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "controle-fatura"
-version = "1.1.0"
+version = "1.2.0"
 description = "Aplicativo desktop para gerenciar faturas de cartão de crédito"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["customtkinter>=5.2,<6"]
+dependencies = ["customtkinter>=5.2,<6", "tkcalendar>=1.6.1,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
