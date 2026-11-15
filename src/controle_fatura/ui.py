@@ -147,7 +147,7 @@ class FaturaApp(ctk.CTk):
         self.sort_directions: dict[str, bool] = {}
         self.visible_expenses: dict[str, ExpenseSummary] = {}
         self.title("Controle de Faturas")
-        self.geometry("950x610")
+        self.geometry("1000x700")
         self.minsize(860, 560)
         self.configure(fg_color=_BACKGROUND)
         self.grid_columnconfigure(0, weight=1)

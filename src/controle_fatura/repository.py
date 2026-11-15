@@ -100,6 +100,7 @@ class ExpenseRepository:
                    FROM expense AS e
                    LEFT JOIN installment AS i ON i.expense_id = e.id
                    GROUP BY e.id
+                   HAVING SUM(CASE WHEN i.paid_at IS NULL THEN 1 ELSE 0 END) > 0
                    ORDER BY e.purchase_date DESC, e.id DESC"""
             ).fetchall()
             installment_rows = connection.execute(

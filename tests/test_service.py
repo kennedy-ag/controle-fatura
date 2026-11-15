@@ -48,6 +48,17 @@ class ExpenseServiceTests(unittest.TestCase):
         self.assertEqual(expense.remaining_installments, 1)
         self.assertEqual(self.service.get_invoice_total(date(2026, 12, 1)), Decimal("60.00"))
 
+    def test_expense_disappears_after_its_last_installment_is_paid(self) -> None:
+        self.service.add_expense(
+            "Compra à vista", "45,00", 1, True, "Visa",
+            "13/11/2026", "11/2026",
+        )
+        self.assertEqual(len(self.service.list_expenses()), 1)
+
+        self.assertEqual(self.service.pay_invoice(date(2026, 11, 1)), 1)
+
+        self.assertEqual(self.service.list_expenses(), [])
+
     def test_remaining_months_follow_unpaid_installments(self) -> None:
         self.service.add_expense(
             "Compra de novembro", "50,00", 5, True, "Visa",
