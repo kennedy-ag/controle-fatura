@@ -23,6 +23,22 @@ py -m controle_fatura.main
 
 No macOS ou Linux, use `python3` no lugar de `py`.
 
+## Executável para Windows
+
+Instale as dependências de empacotamento:
+
+```powershell
+py -m pip install -e ".[build]"
+```
+
+Gere o executável sem janela de console:
+
+```powershell
+py -m PyInstaller --noconfirm --clean --onefile --windowed --name ControleFatura --paths src --collect-all customtkinter --collect-all tkcalendar --collect-all babel run_app.py
+```
+
+O arquivo será criado em `dist/ControleFatura.exe`. O banco SQLite continua sendo criado por usuário em `%USERPROFILE%\.controle-fatura\controle.sqlite3`; distribua apenas o executável, não o banco local.
+
 ## Funcionalidades
 
 - Cadastro de compras à vista ou parceladas, com titularidade, cartão, data e mês da primeira fatura.
