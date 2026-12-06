@@ -8,6 +8,7 @@ class ExpenseSummary:
     expense_id: int
     purchase_date: date
     description: str
+    category: str
     total: Decimal
     remaining: Decimal
     installment_amount: Decimal

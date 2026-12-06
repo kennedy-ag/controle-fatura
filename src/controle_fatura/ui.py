@@ -147,7 +147,7 @@ class FaturaApp(ctk.CTk):
         self.sort_directions: dict[str, bool] = {}
         self.visible_expenses: dict[str, ExpenseSummary] = {}
         self.title("Controle de Faturas")
-        self.geometry("1000x700")
+        self.geometry("1100x700")
         self.minsize(860, 560)
         self.configure(fg_color=_BACKGROUND)
         self.grid_columnconfigure(0, weight=1)
@@ -198,7 +198,7 @@ class FaturaApp(ctk.CTk):
         toolbar.grid_columnconfigure(0, weight=1)
         self.search_entry = ctk.CTkEntry(
             toolbar,
-            placeholder_text="Buscar por compra ou cartão",
+            placeholder_text="Buscar por compra, categoria ou cartão",
             height=36,
             border_color=_LINE,
             fg_color=_SURFACE,
@@ -277,7 +277,7 @@ class FaturaApp(ctk.CTk):
         self._configure_table_style()
         columns = (
             "id", "date", "description", "remaining", "installments",
-            "installment_amount", "owner", "card", "remaining_months",
+            "installment_amount", "owner", "card", "category", "remaining_months",
         )
         self.table = ttk.Treeview(
             table_frame,
@@ -295,6 +295,7 @@ class FaturaApp(ctk.CTk):
             "installment_amount": ("Parcela", 95, "center"),
             "owner": ("É meu?", 70, "center"),
             "card": ("Cartão", 105, "center"),
+            "category": ("Categoria", 110, "center"),
             "remaining_months": ("Meses", 100, "w"),
         }
         self.sort_labels = {column: values[0] for column, values in headings.items()}
@@ -482,8 +483,6 @@ class FaturaApp(ctk.CTk):
         self.current_invoice_value.configure(
             text=format_money(self.service.get_invoice_total(current_month))
         )
-        active_count = sum(expense.remaining_installments > 0 for expense in self.service.list_expenses())
-        self.expense_count_value.configure(text=str(active_count))
         self.refresh_table()
 
     def refresh_table(self) -> None:
@@ -498,7 +497,10 @@ class FaturaApp(ctk.CTk):
                 continue
             if owner_filter == "Outras" and expense.owner:
                 continue
-            if search and search not in expense.description.casefold() and search not in expense.card.casefold():
+            if search and not any(
+                search in value.casefold()
+                for value in (expense.description, expense.category, expense.card)
+            ):
                 continue
             item_id = str(expense.expense_id)
             self.visible_expenses[item_id] = expense
@@ -521,10 +523,12 @@ class FaturaApp(ctk.CTk):
                     format_money(expense.installment_amount),
                     "Sim" if expense.owner else "Não",
                     expense.card,
+                    expense.category,
                     expense.remaining_months,
                 ),
                 tags=tuple(row_tags),
             )
+        self.expense_count_value.configure(text=str(len(self.visible_expenses)))
         self.total_payable_value.configure(text=format_money(total_payable))
         self._update_selected_installments_total()
 
@@ -562,19 +566,78 @@ class FaturaApp(ctk.CTk):
             font=("Aptos", 12),
         ).grid(row=1, column=0, sticky="w", padx=28, pady=(0, 15))
 
-        fields: dict[str, ctk.CTkEntry] = {}
+        fields: dict[str, ctk.CTkEntry | ctk.CTkComboBox] = {}
         purchase_date_value = ctk.StringVar(value=date.today().strftime("%d/%m/%Y"))
         field_specs = (
             ("description", "Descrição", "Passagens de avião"),
             ("total", "Valor total", "1.234,56"),
             ("count", "Quantidade de parcelas", "2"),
-            ("card", "Cartão utilizado", "Infinite"),
+            ("card_category", "", None),
             ("purchase_date", "Data da compra", None),
             ("first_month", "Primeira parcela", "MM/AAAA"),
         )
         for field_index, (key, label, placeholder) in enumerate(field_specs):
             label_row = 2 + field_index * 2
             input_row = label_row + 1
+            if key == "card_category":
+                card_fields = ctk.CTkFrame(dialog, fg_color="transparent")
+                card_fields.grid(
+                    row=label_row,
+                    column=0,
+                    sticky="ew",
+                    padx=28,
+                    pady=(8, 3),
+                )
+                card_fields.grid_columnconfigure(0, weight=1, uniform="card_category")
+                card_fields.grid_columnconfigure(1, weight=1, uniform="card_category")
+                for column, (field_key, field_label, options, initial_value) in enumerate(
+                    (
+                        (
+                            "card",
+                            "Cartão utilizado",
+                            ("Infinite", "Platinum", "Amazon", "Adicional"),
+                            "Infinite",
+                        ),
+                        (
+                            "category",
+                            "Categoria",
+                            ("Compras", "Viagens", "Operacional", "Casa", "Outros"),
+                            "Operacional",
+                        ),
+                    )
+                ):
+                    ctk.CTkLabel(
+                        card_fields,
+                        text=field_label,
+                        text_color=_INK,
+                        font=("Aptos", 12, "bold"),
+                    ).grid(row=0, column=column, sticky="w")
+                    entry = ctk.CTkComboBox(
+                        card_fields,
+                        values=list(options),
+                        state="readonly",
+                        height=40,
+                        border_color=_LINE,
+                        fg_color=_SURFACE,
+                        text_color=_INK,
+                        button_color=_BLUE,
+                        button_hover_color=_BLUE_HOVER,
+                        dropdown_fg_color=_SURFACE,
+                        dropdown_hover_color="#E5EDF7",
+                        dropdown_text_color=_INK,
+                        font=("Aptos", 12),
+                        dropdown_font=("Aptos", 12),
+                    )
+                    entry.grid(
+                        row=1,
+                        column=column,
+                        sticky="ew",
+                        padx=(0, 6) if column == 0 else (6, 0),
+                    )
+                    entry.set(initial_value)
+                    fields[field_key] = entry
+                continue
+
             ctk.CTkLabel(
                 dialog,
                 text=label,
@@ -786,6 +849,7 @@ class FaturaApp(ctk.CTk):
                     fields["card"].get(),
                     purchase_date_value.get(),
                     fields["first_month"].get(),
+                    fields["category"].get(),
                 )
             except (ValueError, OSError) as error:
                 messagebox.showerror("Não foi possível salvar", str(error), parent=dialog)

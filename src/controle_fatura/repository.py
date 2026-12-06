@@ -36,6 +36,7 @@ class ExpenseRepository:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     purchase_date TEXT NOT NULL,
                     description TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'Operacional',
                     total_cents INTEGER NOT NULL CHECK (total_cents > 0),
                     owner INTEGER NOT NULL CHECK (owner IN (0, 1)),
                     card TEXT NOT NULL
@@ -55,6 +56,14 @@ class ExpenseRepository:
                     ON installment (due_date, paid_at);
                 """
             )
+            expense_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(expense)")
+            }
+            if "category" not in expense_columns:
+                connection.execute(
+                    "ALTER TABLE expense ADD COLUMN category TEXT NOT NULL "
+                    "DEFAULT 'Operacional'"
+                )
 
     def create_expense(
         self,
@@ -64,13 +73,21 @@ class ExpenseRepository:
         owner: bool,
         card: str,
         installments: Sequence[tuple[date, int]],
+        category: str = "Operacional",
     ) -> int:
         with self._connect() as connection:
             cursor = connection.execute(
                 """INSERT INTO expense
-                   (purchase_date, description, total_cents, owner, card)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (purchase_date.isoformat(), description, total_cents, int(owner), card),
+                   (purchase_date, description, category, total_cents, owner, card)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    purchase_date.isoformat(),
+                    description,
+                    category,
+                    total_cents,
+                    int(owner),
+                    card,
+                ),
             )
             expense_id = int(cursor.lastrowid)
             connection.executemany(
@@ -87,7 +104,7 @@ class ExpenseRepository:
     def list_expenses(self) -> list[ExpenseSummary]:
         with self._connect() as connection:
             rows = connection.execute(
-                """SELECT e.id, e.purchase_date, e.description, e.total_cents,
+                """SELECT e.id, e.purchase_date, e.description, e.category, e.total_cents,
                           e.owner, e.card,
                           COUNT(i.id) AS installment_count,
                           COALESCE(SUM(CASE WHEN i.paid_at IS NULL THEN 1 ELSE 0 END), 0)
@@ -120,6 +137,7 @@ class ExpenseRepository:
                 expense_id=row["id"],
                 purchase_date=date.fromisoformat(row["purchase_date"]),
                 description=row["description"],
+                category=row["category"],
                 total=Decimal(row["total_cents"]) / 100,
                 remaining=Decimal(row["remaining_cents"]) / 100,
                 installment_amount=Decimal(row["installment_amount_cents"] or 0) / 100,

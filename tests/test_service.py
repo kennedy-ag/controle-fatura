@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from datetime import date
@@ -34,6 +35,58 @@ class ExpenseServiceTests(unittest.TestCase):
         self.assertEqual(expense.installment_amount, Decimal("3.34"))
         self.service.pay_invoice(date(2026, 11, 1))
         self.assertEqual(self.service.list_expenses()[0].installment_amount, Decimal("3.33"))
+
+    def test_expense_category_defaults_and_can_be_changed(self) -> None:
+        self.service.add_expense(
+            "Compra operacional", "10,00", 1, True, "Visa",
+            "13/11/2026", "11/2026",
+        )
+        self.service.add_expense(
+            "Compra pessoal", "20,00", 1, True, "Mastercard",
+            "13/11/2026", "11/2026", "Pessoal",
+        )
+
+        expenses = {expense.description: expense for expense in self.service.list_expenses()}
+        self.assertEqual(expenses["Compra operacional"].category, "Operacional")
+        self.assertEqual(expenses["Compra pessoal"].category, "Pessoal")
+
+    def test_existing_database_gets_operational_category(self) -> None:
+        database_path = Path(self.temporary_directory.name) / "legacy.sqlite3"
+        connection = sqlite3.connect(database_path)
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE expense (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    purchase_date TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    total_cents INTEGER NOT NULL,
+                    owner INTEGER NOT NULL,
+                    card TEXT NOT NULL
+                );
+                CREATE TABLE installment (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    expense_id INTEGER NOT NULL REFERENCES expense(id),
+                    sequence INTEGER NOT NULL,
+                    due_date TEXT NOT NULL,
+                    amount_cents INTEGER NOT NULL,
+                    paid_at TEXT,
+                    UNIQUE (expense_id, sequence)
+                );
+                INSERT INTO expense
+                    (purchase_date, description, total_cents, owner, card)
+                    VALUES ('2026-11-13', 'Compra antiga', 1000, 1, 'Visa');
+                INSERT INTO installment
+                    (expense_id, sequence, due_date, amount_cents)
+                    VALUES (1, 1, '2026-11-01', 1000);
+                """
+            )
+        finally:
+            connection.close()
+
+        migrated_service = ExpenseService(ExpenseRepository(database_path))
+
+        self.assertEqual(migrated_service.list_expenses()[0].category, "Operacional")
 
     def test_payment_is_idempotent_and_updates_open_balance(self) -> None:
         self.service.add_expense(

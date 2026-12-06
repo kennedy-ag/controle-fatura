@@ -22,9 +22,11 @@ class ExpenseService:
         card: str,
         purchase_date: str | date,
         first_invoice_month: str | date,
+        category: str = "Operacional",
     ) -> int:
         description = description.strip()
         card = card.strip()
+        category = category.strip()
         if not description:
             raise ValueError("Informe a descrição da compra.")
         if len(description) > 100:
@@ -46,7 +48,7 @@ class ExpenseService:
         first_month = parse_month(first_invoice_month)
         schedule = _create_schedule(total_cents, count, first_month)
         return self.repository.create_expense(
-            purchase_day, description, total_cents, owner, card, schedule
+            purchase_day, description, total_cents, owner, card, schedule, category
         )
 
     def list_expenses(self) -> list[ExpenseSummary]:
