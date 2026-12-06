@@ -238,6 +238,32 @@ class ExpenseRepository:
                 raise ValueError(f"Lançamentos não encontrados: {', '.join(map(str, sorted(missing)))}")
             connection.execute(f"DELETE FROM expense WHERE id IN ({placeholders})", ids)
 
+    def update_expense(
+        self,
+        expense_id: int,
+        purchase_date: date,
+        description: str,
+        owner: bool,
+        card: str,
+        category: str,
+    ) -> None:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """UPDATE expense
+                   SET purchase_date = ?, description = ?, category = ?, owner = ?, card = ?
+                   WHERE id = ?""",
+                (
+                    purchase_date.isoformat(),
+                    description,
+                    category,
+                    int(owner),
+                    card,
+                    expense_id,
+                ),
+            )
+            if cursor.rowcount == 0:
+                raise ValueError(f"Lançamento não encontrado: {expense_id}")
+
 
 def default_database_path() -> Path:
     configured_path = os.environ.get("CONTROLE_FATURA_DB")

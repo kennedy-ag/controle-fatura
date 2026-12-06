@@ -24,17 +24,9 @@ class ExpenseService:
         first_invoice_month: str | date,
         category: str = "Operacional",
     ) -> int:
-        description = description.strip()
-        card = card.strip()
-        category = category.strip()
-        if not description:
-            raise ValueError("Informe a descrição da compra.")
-        if len(description) > 100:
-            raise ValueError("A descrição deve ter no máximo 100 caracteres.")
-        if not card:
-            raise ValueError("Informe o cartão utilizado.")
-        if len(card) > 40:
-            raise ValueError("O nome do cartão deve ter no máximo 40 caracteres.")
+        description, card, category = _validate_expense_metadata(
+            description, card, category
+        )
 
         amount = parse_money(total)
         if amount <= 0:
@@ -49,6 +41,29 @@ class ExpenseService:
         schedule = _create_schedule(total_cents, count, first_month)
         return self.repository.create_expense(
             purchase_day, description, total_cents, owner, card, schedule, category
+        )
+
+    def update_expense(
+        self,
+        expense_id: int,
+        description: str,
+        owner: bool,
+        card: str,
+        purchase_date: str | date,
+        category: str,
+    ) -> None:
+        if expense_id <= 0:
+            raise ValueError("Selecione um lançamento válido para editar.")
+        description, card, category = _validate_expense_metadata(
+            description, card, category
+        )
+        self.repository.update_expense(
+            expense_id,
+            parse_date(purchase_date),
+            description,
+            owner,
+            card,
+            category,
         )
 
     def list_expenses(self) -> list[ExpenseSummary]:
@@ -73,6 +88,23 @@ class ExpenseService:
         if not expense_ids or any(expense_id <= 0 for expense_id in expense_ids):
             raise ValueError("Selecione ao menos um lançamento válido.")
         self.repository.delete_expenses(expense_ids)
+
+
+def _validate_expense_metadata(
+    description: str, card: str, category: str
+) -> tuple[str, str, str]:
+    description = description.strip()
+    card = card.strip()
+    category = category.strip()
+    if not description:
+        raise ValueError("Informe a descrição da compra.")
+    if len(description) > 100:
+        raise ValueError("A descrição deve ter no máximo 100 caracteres.")
+    if not card:
+        raise ValueError("Informe o cartão utilizado.")
+    if len(card) > 40:
+        raise ValueError("O nome do cartão deve ter no máximo 40 caracteres.")
+    return description, card, category
 
 
 def parse_money(value: str | Decimal) -> Decimal:

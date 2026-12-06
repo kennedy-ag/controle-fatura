@@ -42,6 +42,7 @@ O arquivo será criado em `dist/ControleFatura.exe`. O banco SQLite continua sen
 ## Funcionalidades
 
 - Cadastro de compras à vista ou parceladas, com categoria (inicialmente “Operacional”), titularidade, cartão, data e mês da primeira fatura.
+- Edição de nome, categoria, cartão, titularidade e data de compra, preservando parcelas e pagamentos registrados.
 - Distribuição dos centavos residuais entre as parcelas para que a soma corresponda exatamente ao valor total.
 - Tabela de compras ordenável por coluna, com busca por nome, categoria ou cartão, filtro de titularidade, valor da próxima parcela, meses restantes e total ainda em aberto.
 - Previsão de faturas por mês, considerando apenas parcelas não pagas.

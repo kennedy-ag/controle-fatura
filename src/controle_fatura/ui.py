@@ -19,6 +19,8 @@ _MUTED = "#61738A"
 _BLUE = "#3678C8"
 _BLUE_HOVER = "#2B67B2"
 _LINE = "#D7E1EC"
+_CARD_OPTIONS = ("Infinite", "Platinum", "Amazon", "Adicional")
+_CATEGORY_OPTIONS = ("Compras", "Viagens", "Operacional", "Casa", "Outros")
 
 
 def _group_money_digits(digits: str) -> str:
@@ -147,7 +149,7 @@ class FaturaApp(ctk.CTk):
         self.sort_directions: dict[str, bool] = {}
         self.visible_expenses: dict[str, ExpenseSummary] = {}
         self.title("Controle de Faturas")
-        self.geometry("1100x700")
+        self.geometry("1150x700")
         self.minsize(860, 560)
         self.configure(fg_color=_BACKGROUND)
         self.grid_columnconfigure(0, weight=1)
@@ -254,6 +256,17 @@ class FaturaApp(ctk.CTk):
         ).grid(row=0, column=3, padx=(0, 8))
         ctk.CTkButton(
             toolbar,
+            text="Editar",
+            command=self.edit_selected_expense,
+            fg_color="transparent",
+            hover_color="#E5EDF7",
+            text_color=_INK,
+            border_width=1,
+            border_color=_LINE,
+            height=36,
+        ).grid(row=0, column=4, padx=(0, 8))
+        ctk.CTkButton(
+            toolbar,
             text="Excluir",
             command=self.delete_selected,
             fg_color="transparent",
@@ -262,7 +275,7 @@ class FaturaApp(ctk.CTk):
             border_width=1,
             border_color="#E8C9C4",
             height=36,
-        ).grid(row=0, column=4)
+        ).grid(row=0, column=5)
 
         table_frame = ctk.CTkFrame(
             self,
@@ -544,9 +557,32 @@ class FaturaApp(ctk.CTk):
         self.selected_installments_value.configure(text=format_money(selected_total))
 
     def open_add_expense(self) -> None:
+        self._open_expense_dialog()
+
+    def edit_selected_expense(self) -> None:
+        selected_ids = self.table.selection()
+        if len(selected_ids) != 1:
+            messagebox.showwarning(
+                "Editar compra",
+                "Selecione uma única compra na tabela para editar.",
+                parent=self,
+            )
+            return
+        expense = self.visible_expenses.get(selected_ids[0])
+        if expense is None:
+            messagebox.showerror(
+                "Não foi possível editar",
+                "O lançamento selecionado não está mais disponível.",
+                parent=self,
+            )
+            return
+        self._open_expense_dialog(expense)
+
+    def _open_expense_dialog(self, expense: ExpenseSummary | None = None) -> None:
+        is_editing = expense is not None
         dialog = ctk.CTkToplevel(self)
-        dialog.title("Nova compra")
-        dialog.geometry("520x680")
+        dialog.title("Editar compra" if is_editing else "Nova compra")
+        dialog.geometry("520x500" if is_editing else "520x680")
         dialog.resizable(False, False)
         dialog.transient(self)
         dialog.grab_set()
@@ -555,27 +591,45 @@ class FaturaApp(ctk.CTk):
 
         ctk.CTkLabel(
             dialog,
-            text="Adicionar compra",
+            text="Editar compra" if is_editing else "Adicionar compra",
             text_color=_INK,
             font=("Aptos Display", 23, "bold"),
         ).grid(row=0, column=0, sticky="w", padx=28, pady=(24, 2))
         ctk.CTkLabel(
             dialog,
-            text="Informe os dados para adicionar uma nova compra",
+            text=(
+                "Atualize os dados cadastrais da compra"
+                if is_editing
+                else "Informe os dados para adicionar uma nova compra"
+            ),
             text_color=_MUTED,
             font=("Aptos", 12),
         ).grid(row=1, column=0, sticky="w", padx=28, pady=(0, 15))
 
         fields: dict[str, ctk.CTkEntry | ctk.CTkComboBox] = {}
-        purchase_date_value = ctk.StringVar(value=date.today().strftime("%d/%m/%Y"))
-        field_specs = (
-            ("description", "Descrição", "Passagens de avião"),
-            ("total", "Valor total", "1.234,56"),
-            ("count", "Quantidade de parcelas", "2"),
-            ("card_category", "", None),
-            ("purchase_date", "Data da compra", None),
-            ("first_month", "Primeira parcela", "MM/AAAA"),
+        purchase_date_value = ctk.StringVar(
+            value=(
+                expense.purchase_date.strftime("%d/%m/%Y")
+                if expense is not None
+                else date.today().strftime("%d/%m/%Y")
+            )
         )
+        field_specs = [("description", "Descrição", "Passagens de avião")]
+        if not is_editing:
+            field_specs.extend(
+                (
+                    ("total", "Valor total", "1.234,56"),
+                    ("count", "Quantidade de parcelas", "2"),
+                )
+            )
+        field_specs.extend(
+            (
+                ("card_category", "", None),
+                ("purchase_date", "Data da compra", None),
+            )
+        )
+        if not is_editing:
+            field_specs.append(("first_month", "Primeira parcela", "MM/AAAA"))
         for field_index, (key, label, placeholder) in enumerate(field_specs):
             label_row = 2 + field_index * 2
             input_row = label_row + 1
@@ -590,22 +644,20 @@ class FaturaApp(ctk.CTk):
                 )
                 card_fields.grid_columnconfigure(0, weight=1, uniform="card_category")
                 card_fields.grid_columnconfigure(1, weight=1, uniform="card_category")
-                for column, (field_key, field_label, options, initial_value) in enumerate(
+                for column, (field_key, field_label, options) in enumerate(
                     (
-                        (
-                            "card",
-                            "Cartão utilizado",
-                            ("Infinite", "Platinum", "Amazon", "Adicional"),
-                            "Infinite",
-                        ),
-                        (
-                            "category",
-                            "Categoria",
-                            ("Compras", "Viagens", "Operacional", "Casa", "Outros"),
-                            "Operacional",
-                        ),
+                        ("card", "Cartão utilizado", _CARD_OPTIONS),
+                        ("category", "Categoria", _CATEGORY_OPTIONS),
                     )
                 ):
+                    if field_key == "card":
+                        initial_value = expense.card if expense is not None else "Infinite"
+                    else:
+                        initial_value = (
+                            expense.category if expense is not None else "Operacional"
+                        )
+                    if initial_value not in options:
+                        options = (*options, initial_value)
                     ctk.CTkLabel(
                         card_fields,
                         text=field_label,
@@ -746,6 +798,8 @@ class FaturaApp(ctk.CTk):
                 )
                 entry.grid(row=input_row, column=0, sticky="ew", padx=28)
                 fields[key] = entry
+                if key == "description" and expense is not None:
+                    entry.insert(0, expense.description)
                 if key == "total":
                     decimal_mode = False
 
@@ -815,7 +869,7 @@ class FaturaApp(ctk.CTk):
                         ),
                     )
 
-        owner = ctk.BooleanVar(value=True)
+        owner = ctk.BooleanVar(value=expense.owner if expense is not None else True)
         ctk.CTkCheckBox(
             dialog,
             text="Esta compra é minha",
@@ -825,10 +879,22 @@ class FaturaApp(ctk.CTk):
             checkbox_height=20,
             fg_color=_BLUE,
             hover_color=_BLUE_HOVER,
-        ).grid(row=14, column=0, sticky="w", padx=28, pady=(16, 12))
+        ).grid(
+            row=2 + len(field_specs) * 2,
+            column=0,
+            sticky="w",
+            padx=28,
+            pady=(16, 12),
+        )
 
         actions = ctk.CTkFrame(dialog, fg_color="transparent")
-        actions.grid(row=15, column=0, sticky="e", padx=28, pady=(4, 24))
+        actions.grid(
+            row=3 + len(field_specs) * 2,
+            column=0,
+            sticky="e",
+            padx=28,
+            pady=(4, 24),
+        )
         ctk.CTkButton(
             actions,
             text="Cancelar",
@@ -841,16 +907,26 @@ class FaturaApp(ctk.CTk):
 
         def save_expense() -> None:
             try:
-                self.service.add_expense(
-                    fields["description"].get(),
-                    fields["total"].get(),
-                    fields["count"].get(),
-                    owner.get(),
-                    fields["card"].get(),
-                    purchase_date_value.get(),
-                    fields["first_month"].get(),
-                    fields["category"].get(),
-                )
+                if expense is None:
+                    self.service.add_expense(
+                        fields["description"].get(),
+                        fields["total"].get(),
+                        fields["count"].get(),
+                        owner.get(),
+                        fields["card"].get(),
+                        purchase_date_value.get(),
+                        fields["first_month"].get(),
+                        fields["category"].get(),
+                    )
+                else:
+                    self.service.update_expense(
+                        expense.expense_id,
+                        fields["description"].get(),
+                        owner.get(),
+                        fields["card"].get(),
+                        purchase_date_value.get(),
+                        fields["category"].get(),
+                    )
             except (ValueError, OSError) as error:
                 messagebox.showerror("Não foi possível salvar", str(error), parent=dialog)
                 return
@@ -859,11 +935,11 @@ class FaturaApp(ctk.CTk):
 
         ctk.CTkButton(
             actions,
-            text="Salvar",
+            text="Salvar alterações" if is_editing else "Salvar",
             command=save_expense,
             fg_color=_BLUE,
             hover_color=_BLUE_HOVER,
-            width=130,
+            width=150 if is_editing else 130,
         ).pack(side="left")
 
     def open_invoice_summary(self) -> None:

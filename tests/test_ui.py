@@ -63,6 +63,19 @@ class ExpenseTableTests(unittest.TestCase):
         inserted_values = app.table.insert.call_args.kwargs["values"]
         self.assertEqual(inserted_values[7:9], ("Visa", "Operacional"))
 
+    def test_edit_button_opens_the_selected_expense(self) -> None:
+        expense = object()
+        app = SimpleNamespace(
+            table=Mock(),
+            visible_expenses={"42": expense},
+            _open_expense_dialog=Mock(),
+        )
+        app.table.selection.return_value = ("42",)
+
+        FaturaApp.edit_selected_expense(app)
+
+        app._open_expense_dialog.assert_called_once_with(expense)
+
 
 if __name__ == "__main__":
     unittest.main()
